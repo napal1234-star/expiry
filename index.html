@@ -228,7 +228,7 @@ input.lsel{width:26px;height:26px;padding:0;flex:none}
       <button class="wide pri" id="addAcc">직원 추가 / 비밀번호 변경</button>
       <p class="sub">🚫 차단하면 그 직원은 바로 로그인할 수 없습니다.</p>
     </div>
-    <p class="sub">앱 버전 22</p>
+    <p class="sub">앱 버전 23</p>
     <p class="sub">서버 주소를 비워두면 '체험 모드'입니다. 이 폰에만 저장되고, 공유·자동조회·날짜 인식·알림은 동작하지 않습니다.</p>
   </section>
 </main>
@@ -635,7 +635,7 @@ function startDate() {
     if (stream || $('dateWrap').hidden) return;
     camStarting = true;
     try {
-      const st = stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } } });
+      const st = stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
       if ($('dateWrap').hidden) return stopDate();
       st.getTracks().forEach(t => t.addEventListener('ended', () => { if (st === stream && !$('dateWrap').hidden) restartCam(); }));
       $('dateVideo').srcObject = st;
