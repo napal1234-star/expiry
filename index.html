@@ -26,7 +26,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;padding:
 #touchHint{position:absolute;left:0;right:0;bottom:0;padding:9px 10px;background:#000b;color:#fff;font-size:14px;font-weight:700;text-align:center;pointer-events:none}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .3s}
 #flash.on{opacity:.85;transition:none}
-#dateVideo{width:100%;height:100%;object-fit:cover;display:block}
+#dateVideo{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block}
 #guide{position:absolute;left:7%;right:7%;top:35%;height:30%;border:3px solid #ffd60a;border-radius:8px;box-shadow:0 0 0 999px #0006}
 #guide.tall{top:22%;height:56%}
 .thumb{width:56px;height:56px;border-radius:8px;object-fit:contain;background:#eef1ef;flex:none;display:flex;align-items:center;justify-content:center;font-size:24px}
@@ -228,7 +228,7 @@ input.lsel{width:26px;height:26px;padding:0;flex:none}
       <button class="wide pri" id="addAcc">직원 추가 / 비밀번호 변경</button>
       <p class="sub">🚫 차단하면 그 직원은 바로 로그인할 수 없습니다.</p>
     </div>
-    <p class="sub">앱 버전 20</p>
+    <p class="sub">앱 버전 21</p>
     <p class="sub">서버 주소를 비워두면 '체험 모드'입니다. 이 폰에만 저장되고, 공유·자동조회·날짜 인식·알림은 동작하지 않습니다.</p>
   </section>
 </main>
@@ -590,19 +590,66 @@ function stopBarcode() {
 }
 
 // ───── 카메라: 유효기간 ─────
+let camStarting = false;
+// 영상을 칸에 꽉 차게(넘치는 부분은 잘림) 직접 배치: 눈에 보이는 화면 = 노란 칸으로 자르는 화면이 되도록
+function layoutVideo() {
+  const v = $('dateVideo'), box = $('dateBox');
+  if (!v.videoWidth || !box.clientWidth) return;
+  const bw = box.clientWidth, bh = box.clientHeight;
+  const k = Math.max(bw / v.videoWidth, bh / v.videoHeight);
+  const w = v.videoWidth * k, h = v.videoHeight * k;
+  Object.assign(v.style, { position: 'absolute', objectFit: 'fill', width: w + 'px', height: h + 'px',
+    left: (bw - w) / 2 + 'px', top: (bh - h) / 2 + 'px' });
+}
+$('dateVideo').addEventListener('loadedmetadata', layoutVideo);
+$('dateVideo').addEventListener('resize', layoutVideo);
+window.addEventListener('resize', layoutVideo);
+window.addEventListener('orientationchange', () => setTimeout(layoutVideo, 300));
+function restartCam() { // 카메라를 껐다가 다시 켬
+  if ($('dateWrap').hidden) return;
+  stopDate();
+  startCam(camMode);
+}
+function setHint(stalled) {
+  $('touchHint').textContent = stalled ? '카메라가 멈췄습니다. 화면을 터치하면 다시 켭니다'
+    : camMode === 'name' ? '네모 안에 제품명(라벨 글자)을 맞추고 화면을 터치하세요'
+    : camMode === 'photo' ? '제품이 화면에 잘 보이게 맞추고 화면을 터치하세요'
+    : '네모 안에 유효기간 날짜를 맞추고 화면을 터치하세요';
+}
+// 감시: 영상이 멈추거나 까맣게 되면 자동으로 다시 켬 (아이폰에서 가끔 멈춤)
+let wdLast = -1, wdStall = 0, wdTries = 0;
+setInterval(() => {
+  if ($('dateWrap').hidden || document.hidden || camStarting || $('sheet').hidden === false) return;
+  const v = $('dateVideo');
+  const ended = !stream || stream.getTracks().every(t => t.readyState !== 'live');
+  const frozen = v.currentTime === wdLast || !v.videoWidth || v.readyState < 2;
+  wdLast = v.currentTime;
+  if (!ended && !frozen) { wdStall = 0; wdTries = 0; setHint(false); layoutVideo(); return; }
+  wdStall++;
+  if (wdStall === 2) v.play().catch(() => {});
+  if (wdStall >= 3) setHint(true);
+  if (wdStall >= 4 && wdTries < 3) { wdTries++; wdStall = 0; restartCam(); }
+}, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) restartCam(); });
+window.addEventListener('pageshow', () => restartCam());
 function startDate() {
   stopBarcode();
   $('dateWrap').hidden = false;
   $('openDate').hidden = camMode !== 'photo'; // 사진 단계에서는 '건너뛰기' 버튼을 계속 보여줌
   queue(async () => {
     if (stream || $('dateWrap').hidden) return;
+    camStarting = true;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } } });
+      const st = stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } } });
       if ($('dateWrap').hidden) return stopDate();
-      $('dateVideo').srcObject = stream;
+      st.getTracks().forEach(t => t.addEventListener('ended', () => { if (st === stream && !$('dateWrap').hidden) restartCam(); }));
+      $('dateVideo').srcObject = st;
       await $('dateVideo').play();
+      layoutVideo();
     } catch (e) {
       toast('카메라를 켤 수 없습니다. 직접 입력해 주세요.');
+    } finally {
+      camStarting = false;
     }
   });
 }
@@ -614,11 +661,11 @@ function stopDate() {
 }
 // 노란 칸 안쪽만 잘라서 전송
 function cropGuide(maxWidth, gray) {
-  const v = $('dateVideo'), box = $('dateBox').getBoundingClientRect(), g = $('guide').getBoundingClientRect();
-  const scale = Math.max(box.width / v.videoWidth, box.height / v.videoHeight);
-  const sx = (g.left - box.left + (v.videoWidth * scale - box.width) / 2) / scale;
-  const sy = (g.top - box.top + (v.videoHeight * scale - box.height) / 2) / scale;
-  const sw = g.width / scale, sh = g.height / scale;
+  layoutVideo();
+  const v = $('dateVideo'), vr = v.getBoundingClientRect(), g = $('guide').getBoundingClientRect();
+  const fx = v.videoWidth / vr.width, fy = v.videoHeight / vr.height; // 화면 좌표 → 영상 좌표
+  const sx = Math.max(0, (g.left - vr.left) * fx), sy = Math.max(0, (g.top - vr.top) * fy);
+  const sw = Math.min(g.width * fx, v.videoWidth - sx), sh = Math.min(g.height * fy, v.videoHeight - sy);
   const c = document.createElement('canvas');
   c.width = Math.min(maxWidth, Math.round(sw));
   c.height = Math.round(c.width * sh / sw);
@@ -661,10 +708,7 @@ function startCam(mode) {
   camMode = mode;
   $('guide').classList.toggle('tall', mode === 'name');
   $('guide').hidden = mode === 'photo'; // 제품 사진은 노란 칸 없이 화면 전체
-  $('touchHint').textContent = mode === 'name'
-    ? '네모 안에 제품명(라벨 글자)을 맞추고 화면을 터치하세요'
-    : mode === 'photo' ? '제품이 화면에 잘 보이게 맞추고 화면을 터치하세요'
-    : '네모 안에 유효기간 날짜를 맞추고 화면을 터치하세요';
+  setHint(false);
   $('camHint').textContent = '카메라 화면 어디든 터치하면 촬영됩니다. (아래 버튼으로도 촬영할 수 있습니다)';
   $('shoot').textContent = mode === 'name' ? '제품명 촬영' : mode === 'photo' ? '제품 사진 촬영' : '유효기간 촬영';
   startDate();
@@ -809,7 +853,12 @@ $('shoot').onclick = () => {
   });
 };
 $('dateBox').onclick = () => { // 카메라 화면을 터치하면 촬영 (번쩍임으로 찍혔음을 알림)
-  if (!$('dateVideo').videoWidth || busy) return;
+  if (busy) return;
+  const v = $('dateVideo');
+  if (!v.videoWidth || v.readyState < 2 || !stream || stream.getTracks().every(t => t.readyState !== 'live')) {
+    toast('카메라를 다시 켭니다. 잠시 후 다시 터치하세요.');
+    return restartCam();
+  }
   const f = $('flash');
   f.classList.add('on');
   setTimeout(() => f.classList.remove('on'), 80);
