@@ -228,7 +228,7 @@ input.lsel{width:26px;height:26px;padding:0;flex:none}
       <button class="wide pri" id="addAcc">직원 추가 / 비밀번호 변경</button>
       <p class="sub">🚫 차단하면 그 직원은 바로 로그인할 수 없습니다.</p>
     </div>
-    <p class="sub">앱 버전 21</p>
+    <p class="sub">앱 버전 22</p>
     <p class="sub">서버 주소를 비워두면 '체험 모드'입니다. 이 폰에만 저장되고, 공유·자동조회·날짜 인식·알림은 동작하지 않습니다.</p>
   </section>
 </main>
@@ -592,14 +592,9 @@ function stopBarcode() {
 // ───── 카메라: 유효기간 ─────
 let camStarting = false;
 // 영상을 칸에 꽉 차게(넘치는 부분은 잘림) 직접 배치: 눈에 보이는 화면 = 노란 칸으로 자르는 화면이 되도록
-function layoutVideo() {
-  const v = $('dateVideo'), box = $('dateBox');
-  if (!v.videoWidth || !box.clientWidth) return;
-  const bw = box.clientWidth, bh = box.clientHeight;
-  const k = Math.max(bw / v.videoWidth, bh / v.videoHeight);
-  const w = v.videoWidth * k, h = v.videoHeight * k;
-  Object.assign(v.style, { position: 'absolute', objectFit: 'fill', width: w + 'px', height: h + 'px',
-    left: (bw - w) / 2 + 'px', top: (bh - h) / 2 + 'px' });
+function layoutVideo() { // 늘어남 방지: 브라우저가 비율을 유지한 채 칸을 채우도록(cover) 맡김
+  const v = $('dateVideo');
+  Object.assign(v.style, { position: 'absolute', objectFit: 'cover', width: '100%', height: '100%', left: '0px', top: '0px' });
 }
 $('dateVideo').addEventListener('loadedmetadata', layoutVideo);
 $('dateVideo').addEventListener('resize', layoutVideo);
@@ -662,10 +657,12 @@ function stopDate() {
 // 노란 칸 안쪽만 잘라서 전송
 function cropGuide(maxWidth, gray) {
   layoutVideo();
-  const v = $('dateVideo'), vr = v.getBoundingClientRect(), g = $('guide').getBoundingClientRect();
-  const fx = v.videoWidth / vr.width, fy = v.videoHeight / vr.height; // 화면 좌표 → 영상 좌표
-  const sx = Math.max(0, (g.left - vr.left) * fx), sy = Math.max(0, (g.top - vr.top) * fy);
-  const sw = Math.min(g.width * fx, v.videoWidth - sx), sh = Math.min(g.height * fy, v.videoHeight - sy);
+  const v = $('dateVideo'), box = $('dateBox').getBoundingClientRect(), g = $('guide').getBoundingClientRect();
+  const vw = v.videoWidth, vh = v.videoHeight;
+  const k = Math.max(box.width / vw, box.height / vh); // cover 비율 (화면px / 영상px)
+  const offX = (vw * k - box.width) / 2, offY = (vh * k - box.height) / 2;
+  const sx = Math.max(0, (g.left - box.left + offX) / k), sy = Math.max(0, (g.top - box.top + offY) / k);
+  const sw = Math.min(g.width / k, vw - sx), sh = Math.min(g.height / k, vh - sy);
   const c = document.createElement('canvas');
   c.width = Math.min(maxWidth, Math.round(sw));
   c.height = Math.round(c.width * sh / sw);
